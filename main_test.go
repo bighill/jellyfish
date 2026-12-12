@@ -332,6 +332,51 @@ func TestHandleSSE(t *testing.T) {
 			t.Error("expected ping data in SSE stream")
 		}
 	})
+
+	t.Run("SSEEscaping", func(t *testing.T) {
+		slug := "sse-escape-test"
+		req := httptest.NewRequest(http.MethodGet, "/channel/"+slug, nil)
+		req.Header.Set("Accept", "text/event-stream")
+		w := httptest.NewRecorder()
+
+		c, _ := gin.CreateTestContext(w)
+		c.Request = req
+		c.Params = gin.Params{gin.Param{Key: "slug", Value: slug}}
+
+		// Get the broker so we can broadcast
+		broker := channelMgr.getOrCreateBroker(slug)
+
+		// Start SSE handler
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			handleSSE(c, slug)
+		}()
+
+		// Wait for connection to establish, then broadcast a message with SSE field prefixes
+		time.Sleep(20 * time.Millisecond)
+		broker.broadcast("event: foo\nid: bar\nretry: 100\nnormal line")
+
+		// Give the handler time to write the response
+		time.Sleep(50 * time.Millisecond)
+
+		body := w.Body.String()
+
+		// Ensure the escaping (leading space) is present
+		if !strings.Contains(body, "data:  event: foo") {
+			t.Errorf("expected 'event:' to be escaped with leading space, body:\n%s", body)
+		}
+		if !strings.Contains(body, "data:  id: bar") {
+			t.Errorf("expected 'id:' to be escaped with leading space, body:\n%s", body)
+		}
+		if !strings.Contains(body, "data:  retry: 100") {
+			t.Errorf("expected 'retry:' to be escaped with leading space, body:\n%s", body)
+		}
+		// Normal line should NOT have the leading space
+		if !strings.Contains(body, "data: normal line") {
+			t.Errorf("expected normal line without leading space, body:\n%s", body)
+		}
+	})
 }
 
 // TestCORSMiddleware tests CORS middleware

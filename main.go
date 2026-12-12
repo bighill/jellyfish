@@ -139,12 +139,8 @@ func (cm *channelManager) clearAll() {
 var channelMgr = newChannelManager()
 
 // isValidChannelSlug validates that a channel slug contains only alphanumeric characters, dashes, and underscores
-// and does not exceed a maximum length of 64 characters.
 func isValidChannelSlug(slug string) bool {
 	if slug == "" {
-		return false
-	}
-	if len(slug) > 64 {
 		return false
 	}
 	// Match alphanumeric, dash, and underscore only
@@ -211,12 +207,7 @@ func channelPostHandler(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodySize)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		// Distinguish size limit error
-		if strings.Contains(err.Error(), "http: request body too large") {
-			c.String(http.StatusRequestEntityTooLarge, "Request body too large")
-			return
-		}
-		c.String(http.StatusInternalServerError, "Error reading request body")
+		c.String(http.StatusInternalServerError, "Error reading request body or request body too large")
 		return
 	}
 
