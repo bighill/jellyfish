@@ -11,11 +11,11 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 ## ⚙️ Concurrency & Reliability
 - [x] **Fix broadcast vs channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
   Approach: swap the clients map to a new one before closing old channels; `handleSSE` exits cleanly on `!ok`.
-- [ ] **Graceful broker shutdown** – When clearing brokers, signal clients to disconnect before dropping the map (e.g., using a context or a “closing” flag).
+- [ ] **Graceful broker shutdown** – When clearing brokers, signal clients to disconnect before dropping the map (e.g., using a context or a "closing" flag).
 
 ## 📈 Performance & Resource Management
 - [ ] **Configurable buffers & limits** – Make `clientChannelBuffer`, `maxRequestBodySize`, and cleanup interval (`1 hour`) configurable via environment variables.
-- [ ] **Replace manual static file serving** – Use `http.FS` (or Gin’s `StaticFS`) to serve the embedded `static` directory, which automatically handles mime types, caching headers, and path sanitisation.
+- [x] **Replace manual static file serving** – Use `http.FS` (or Gin’s `StaticFS`) to serve the embedded `static` directory, which automatically handles mime types, caching headers, and path sanitisation.
 - [ ] **Add `Cache‑Control` / `ETag` headers** for static assets to improve client caching.
 - [ ] **Structured logging** – Switch from `log.Println` to a lightweight structured logger (e.g., `zerolog`) for easier log aggregation.
 
@@ -24,7 +24,7 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 - [ ] **Improve path handling** – Use `path.Join` (and trim leading slashes) when building file paths for static assets to avoid double‑slashes.
 - [ ] **Add unit tests**
   - [x] Validate `isValidChannelSlug` (including length limit).
-  - [ ] Test `serveStatic` mime detection and fallback.
+  - [x] Test static file serving (CSS, JS, favicon, 404).
   - [x] Verify `messageBroker` subscribe/broadcast/unsubscribe behavior under concurrent send/close.
 - [ ] **Update README** – Document:
   - Security considerations (SSE escaping, TLS recommendation, slug entropy).

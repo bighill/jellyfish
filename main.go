@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
-	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -338,11 +337,12 @@ func main() {
 	r.GET("/channel/:slug", channelGetHandler)
 	r.POST("/channel/:slug", channelPostHandler)
 
-	// Serve static files from embedded filesystem
-	r.GET("/css.css", serveStatic)
-	r.GET("/js/:file", serveStatic)
-	r.GET("/hash-favicon.png", serveStatic)
-	r.GET("/hash-icon.png", serveStatic)
+	// Serve static files from embedded filesystem using Gin's StaticFS
+	staticSubFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		log.Fatal("Failed to create static sub-FS:", err)
+	}
+	r.StaticFS("/static", http.FS(staticSubFS))
 
 	// Start hourly cleanup goroutine
 	ctx, cancel := context.WithCancel(context.Background())
@@ -396,31 +396,4 @@ func loadTemplates() (*template.Template, error) {
 	}
 
 	return tmpl, nil
-}
-
-// serveStatic serves embedded static files
-func serveStatic(c *gin.Context) {
-	path := c.Request.URL.Path
-	// Prepend static/ to the path
-	filePath := "static" + path
-
-	// Handle /js/:file route parameter
-	if file := c.Param("file"); file != "" {
-		filePath = "static/js/" + file
-	}
-
-	data, err := staticFiles.ReadFile(filePath)
-	if err != nil {
-		c.AbortWithStatus(http.StatusNotFound)
-		return
-	}
-
-	// Detect content type from file extension
-	contentType := mime.TypeByExtension(filepath.Ext(path))
-	if contentType == "" {
-		// Fallback to http.DetectContentType if extension not recognized
-		contentType = http.DetectContentType(data)
-	}
-
-	c.Data(http.StatusOK, contentType, data)
 }

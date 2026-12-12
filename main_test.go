@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -500,17 +501,28 @@ func TestHomeHandler(t *testing.T) {
 	})
 }
 
-// TestServeStatic tests the serveStatic handler
+// TestServeStatic tests that static files are served correctly via StaticFS.
 func TestServeStatic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+
+	// Create a proper Gin engine with static file serving
+	r := gin.New()
+	staticSubFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		t.Fatalf("failed to create static sub-FS: %v", err)
+	}
+	r.StaticFS("/static", http.FS(staticSubFS))
 
 	tests := []struct {
 		name        string
 		path        string
-		contentType string
+		wantStatus  int
+		wantContent string
 	}{
-		{"CSS", "/css.css", "text/css"},
-		{"NotFound", "/nonexistent.css", ""},
+		{"CSS", "/static/css.css", http.StatusOK, "text/css"},
+		{"JS", "/static/js/data.js", http.StatusOK, "text/javascript"},
+		{"Favicon", "/static/hash-favicon.png", http.StatusOK, "image/png"},
+		{"NotFound", "/static/nonexistent.css", http.StatusNotFound, ""},
 	}
 
 	for _, tt := range tests {
@@ -518,22 +530,14 @@ func TestServeStatic(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
 			w := httptest.NewRecorder()
 
-			c, _ := gin.CreateTestContext(w)
-			c.Request = req
+			r.ServeHTTP(w, req)
 
-			serveStatic(c)
-
-			if tt.contentType == "" {
-				// Expecting not found
-				if w.Code != http.StatusNotFound {
-					t.Errorf("expected status 404, got %d", w.Code)
-				}
-			} else {
-				if w.Code != http.StatusOK {
-					t.Errorf("expected status 200, got %d", w.Code)
-				}
-				if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, tt.contentType) {
-					t.Errorf("expected Content-Type to contain %q, got %q", tt.contentType, ct)
+			if w.Code != tt.wantStatus {
+				t.Errorf("expected status %d, got %d", tt.wantStatus, w.Code)
+			}
+			if tt.wantContent != "" {
+				if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, tt.wantContent) {
+					t.Errorf("expected Content-Type to contain %q, got %q", tt.wantContent, ct)
 				}
 			}
 		})
@@ -559,7 +563,12 @@ func TestIntegration(t *testing.T) {
 	r.GET("/", homeHandler)
 	r.GET("/channel/:slug", channelGetHandler)
 	r.POST("/channel/:slug", channelPostHandler)
-	r.GET("/css.css", serveStatic)
+
+	staticSubFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		t.Fatalf("failed to create static sub-FS: %v", err)
+	}
+	r.StaticFS("/static", http.FS(staticSubFS))
 
 	server := httptest.NewServer(r)
 	defer server.Close()
