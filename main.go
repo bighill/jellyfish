@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -115,31 +116,43 @@ func (cm *channelManager) getBroker(slug string) (*messageBroker, bool) {
 	return broker, ok
 }
 
-// clearAll removes all brokers and closes all client channels, forcing reconnection.
-// It swaps each broker's client map before closing channels, so broadcast() can never
-// send to a channel that is about to be closed.
+// clearAll performs a graceful shutdown of all brokers. It first sends a
+// shutdown SSE event to every connected client, then swaps the internal client
+// maps before closing the old channels. The swap ensures that any concurrent
+// broadcast cannot race with the close operation – the broadcast will see the
+// new (empty) map while we close the old channels.
 func (cm *channelManager) clearAll() {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
+	shutdownPayload := "event: shutdown\n" + "data: broker is shutting down\n\n"
+
 	for _, broker := range cm.brokers {
 		broker.mu.Lock()
+		// Broadcast shutdown notice (non‑blocking)
+		for ch := range broker.clients {
+			select {
+			case ch <- shutdownPayload:
+			default:
+			}
+		}
 		oldClients := broker.clients
 		broker.clients = make(map[chan string]bool)
 		broker.mu.Unlock()
 
-		// Safe to close: broadcast no longer sees these channels
 		for ch := range oldClients {
 			close(ch)
 		}
 	}
 
-	// Clear all brokers
 	cm.brokers = make(map[string]*messageBroker)
 }
 
 // Global channel manager instance
 var channelMgr = newChannelManager()
+
+// shuttingDown indicates whether a graceful shutdown is in progress.
+var shuttingDown atomic.Bool
 
 // isValidChannelSlug validates that a channel slug contains only alphanumeric characters, dashes, and underscores
 // and does not exceed a maximum length of 64 characters.
@@ -150,7 +163,6 @@ func isValidChannelSlug(slug string) bool {
 	if len(slug) > 64 {
 		return false
 	}
-	// Match alphanumeric, dash, and underscore only
 	matched, _ := regexp.MatchString(`^[a-zA-Z0-9_-]+$`, slug)
 	return matched
 }
@@ -210,11 +222,14 @@ func channelPostHandler(c *gin.Context) {
 		return
 	}
 
-	// Limit request body size
+	if shuttingDown.Load() {
+		c.String(http.StatusServiceUnavailable, "Broker is shutting down")
+		return
+	}
+
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodySize)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		// Distinguish size limit error
 		if strings.Contains(err.Error(), "http: request body too large") {
 			c.String(http.StatusRequestEntityTooLarge, "Request body too large")
 			return
@@ -226,7 +241,6 @@ func channelPostHandler(c *gin.Context) {
 	bodyStr := string(body)
 	log.Println("Received log for channel", slug+":", bodyStr)
 
-	// Get or create broker for this channel and broadcast
 	broker := channelMgr.getOrCreateBroker(slug)
 	broker.broadcast(bodyStr)
 
@@ -242,109 +256,96 @@ func channelGetHandler(c *gin.Context) {
 		return
 	}
 
-	// Check if this is an SSE request (not HTML)
+	if shuttingDown.Load() {
+		c.String(http.StatusServiceUnavailable, "Broker is shutting down")
+		return
+	}
+
 	acceptHeader := c.GetHeader("Accept")
 	if acceptHeader != "" && !strings.Contains(acceptHeader, "text/html") {
-		// Handle as SSE connection
 		handleSSE(c, slug)
 		return
 	}
 
-	// Render channel page template
-	c.HTML(http.StatusOK, "channel.html", gin.H{
-		"ChannelSlug": slug,
-	})
+	c.HTML(http.StatusOK, "channel.html", gin.H{"ChannelSlug": slug})
 }
 
 // handleSSE handles Server-Sent Events connections for a specific channel
 func handleSSE(c *gin.Context, slug string) {
-	// Set SSE headers
+	if shuttingDown.Load() {
+		c.String(http.StatusServiceUnavailable, "Broker is shutting down")
+		return
+	}
+
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
 	c.Header("Access-Control-Allow-Origin", "*")
 
-	// Get or create broker for this channel
 	broker := channelMgr.getOrCreateBroker(slug)
 
-	// Subscribe to the message broker
 	clientChan := broker.subscribe()
 	defer broker.unsubscribe(clientChan)
 
-	// Create a flusher to send data immediately
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		c.String(http.StatusInternalServerError, "Streaming not supported")
 		return
 	}
 
-	// Send initial ping event
 	fmt.Fprintf(c.Writer, "event: ping\ndata: jellyfish__ping\n\n")
 	flusher.Flush()
 
-	// Stream messages to client
 	for {
 		select {
 		case message, ok := <-clientChan:
 			if !ok {
-				// Channel closed by clearAll, exit cleanly
 				return
 			}
-			// Format as SSE message - escape newlines and special SSE lines
 			lines := strings.Split(message, "\n")
 			for _, line := range lines {
-				// Escape lines that could be interpreted as SSE fields
 				if strings.HasPrefix(line, "event:") || strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
-					line = " " + line // prepend space to neutralise
+					line = " " + line
 				}
 				fmt.Fprintf(c.Writer, "data: %s\n", line)
 			}
-			fmt.Fprintf(c.Writer, "\n") // Empty line to signal end of message
+			fmt.Fprint(c.Writer, "\n")
 			flusher.Flush()
 		case <-c.Request.Context().Done():
-			// Client disconnected
 			return
 		}
 	}
 }
 
-// main is the entry point of the application
 func main() {
 	port := getPort()
 
-	// Set Gin to release mode (disable debug logging)
 	gin.SetMode(gin.ReleaseMode)
 
-	// Create Gin router
 	r := gin.New()
 
-	// Load templates from embedded filesystem
 	tmpl, err := loadTemplates()
 	if err != nil {
 		log.Fatal("Failed to load templates:", err)
 	}
 	r.SetHTMLTemplate(tmpl)
 
-	// Add middleware
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 	r.Use(securityHeadersMiddleware())
 	r.Use(corsMiddleware())
 
-	// Routes
 	r.GET("/health", healthHandler)
 	r.GET("/", homeHandler)
 	r.GET("/channel/:slug", channelGetHandler)
 	r.POST("/channel/:slug", channelPostHandler)
 
-	// Serve static files from embedded filesystem using Gin's StaticFS
 	staticSubFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		log.Fatal("Failed to create static sub-FS:", err)
 	}
 	r.StaticFS("/static", http.FS(staticSubFS))
 
-	// Start hourly cleanup goroutine
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -355,8 +356,11 @@ func main() {
 		for {
 			select {
 			case <-ticker.C:
+				// Initiate graceful cleanup
+				shuttingDown.Store(true)
 				channelMgr.clearAll()
-				log.Println("Channel cleanup: cleared all channels, forcing reconnection")
+				log.Println("Channel cleanup: graceful shutdown performed")
+				shuttingDown.Store(false)
 			case <-ctx.Done():
 				return
 			}
@@ -369,11 +373,9 @@ func main() {
 	log.Fatal(r.Run(":" + port))
 }
 
-// loadTemplates loads templates from the embedded filesystem
 func loadTemplates() (*template.Template, error) {
 	tmpl := template.New("").Funcs(template.FuncMap{})
 
-	// Read all template files
 	entries, err := templateFiles.ReadDir("templates")
 	if err != nil {
 		return nil, err
