@@ -352,7 +352,7 @@ func main() {
 // loadTemplates loads templates from the embedded filesystem
 func loadTemplates() (*template.Template, error) {
 	tmpl := template.New("").Funcs(template.FuncMap{})
-	
+
 	// Read all template files
 	entries, err := templateFiles.ReadDir("templates")
 	if err != nil {
