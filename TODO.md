@@ -1,20 +1,20 @@
 # Jellyfish – Tidy‑up Checklist
 
 Below is a consolidated list of the recommendations from the audit, each with a checkbox to track progress.  
-(✅ = done, ⬜ = pending)
+(✅ = done, ⬜ = pending)
 
 ## ✅ Security & Hardening
 - [x] **Escape SSE special lines** – Ensure that any line beginning with `event:`, `id:` or `retry:` is escaped or prefixed so an attacker cannot spoof SSE events.
 - [x] **Request‑body size handling** – Return `413 Payload Too Large` when the request exceeds `maxRequestBodySize` instead of a generic `500`.
-- [x] **Slug length limit** – Enforce a maximum slug length (e.g., ≤ 64 characters) in `isValidChannelSlug`.
+- [x] **Slug length limit** – Enforce a maximum slug length (e.g., ≤ 64 characters) in `isValidChannelSlug`.
 
 ## ⚙️ Concurrency & Reliability
-- [ ] **Fix broadcast vs- channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
-  Suggested approach: replace the clients map with a new one, close the old channels *after* the map swap, or add a `closed` flag with proper locking.
+- [x] **Fix broadcast vs channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
+  Approach: swap the clients map to a new one before closing old channels; `handleSSE` exits cleanly on `!ok`.
 - [ ] **Graceful broker shutdown** – When clearing brokers, signal clients to disconnect before dropping the map (e.g., using a context or a “closing” flag).
 
 ## 📈 Performance & Resource Management
-- [ ] **Configurable buffers & limits** – Make `clientChannelBuffer`, `maxRequestBodySize`, and cleanup interval (`1 hour`) configurable via environment variables.
+- [ ] **Configurable buffers & limits** – Make `clientChannelBuffer`, `maxRequestBodySize`, and cleanup interval (`1 hour`) configurable via environment variables.
 - [ ] **Replace manual static file serving** – Use `http.FS` (or Gin’s `StaticFS`) to serve the embedded `static` directory, which automatically handles mime types, caching headers, and path sanitisation.
 - [ ] **Add `Cache‑Control` / `ETag` headers** for static assets to improve client caching.
 - [ ] **Structured logging** – Switch from `log.Println` to a lightweight structured logger (e.g., `zerolog`) for easier log aggregation.
@@ -25,7 +25,7 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 - [ ] **Add unit tests**
   - [x] Validate `isValidChannelSlug` (including length limit).
   - [ ] Test `serveStatic` mime detection and fallback.
-  - [ ] Verify `messageBroker` subscribe/broadcast/unsubscribe behavior under concurrent send/close.
+  - [x] Verify `messageBroker` subscribe/broadcast/unsubscribe behavior under concurrent send/close.
 - [ ] **Update README** – Document:
   - Security considerations (SSE escaping, TLS recommendation, slug entropy).
   - How to configure optional parameters via environment variables.
