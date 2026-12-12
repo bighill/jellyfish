@@ -207,7 +207,12 @@ func channelPostHandler(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodySize)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		c.String(http.StatusInternalServerError, "Error reading request body or request body too large")
+		// Distinguish size limit error
+		if strings.Contains(err.Error(), "http: request body too large") {
+			c.String(http.StatusRequestEntityTooLarge, "Request body too large")
+			return
+		}
+		c.String(http.StatusInternalServerError, "Error reading request body")
 		return
 	}
 

@@ -207,8 +207,8 @@ func TestChannelPostHandler(t *testing.T) {
 
 		channelPostHandler(c)
 
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("expected status 500 for large body, got %d", w.Code)
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected status 413 for large body, got %d", w.Code)
 		}
 	})
 
