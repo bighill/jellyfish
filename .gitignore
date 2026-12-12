@@ -1,2 +1,22 @@
-tmp/
+# Binary
 jellyfish
+*.exe
+
+# Temporary / build artifacts
+tmp/
+*.log
+
+# Go
+*.test
+*.out
+vendor/
+
+# OS
+.DS_Store
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

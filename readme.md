@@ -1,8 +1,12 @@
 # Jellyfish
 
-Log listener service with user-defined channels
+[![CI](https://github.com/bighill/jellyfish/actions/workflows/ci.yml/badge.svg)](https://github.com/bighill/jellyfish/actions/workflows/ci.yml)
+[![Go Version](https://img.shields.io/badge/go-1.23-00ADD8.svg)](https://go.dev)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Accept POST requests with log messages and display them in real-time via Server-Sent Events (SSE). Each channel is identified by a unique slug.
+Real-time channel messaging via Server-Sent Events. Drop it in anywhere you need a lightweight pub/sub pipe: log aggregation, webhook debugging, live dashboards, team chat, and more.
+
+Each channel is identified by a unique slug. Accept POST requests and display them in real-time via SSE.
 
 ## Usage
 
