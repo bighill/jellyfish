@@ -139,8 +139,12 @@ func (cm *channelManager) clearAll() {
 var channelMgr = newChannelManager()
 
 // isValidChannelSlug validates that a channel slug contains only alphanumeric characters, dashes, and underscores
+// and does not exceed a maximum length of 64 characters.
 func isValidChannelSlug(slug string) bool {
 	if slug == "" {
+		return false
+	}
+	if len(slug) > 64 {
 		return false
 	}
 	// Match alphanumeric, dash, and underscore only
@@ -207,7 +211,12 @@ func channelPostHandler(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodySize)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		c.String(http.StatusInternalServerError, "Error reading request body or request body too large")
+		// Distinguish size limit error
+		if strings.Contains(err.Error(), "http: request body too large") {
+			c.String(http.StatusRequestEntityTooLarge, "Request body too large")
+			return
+		}
+		c.String(http.StatusInternalServerError, "Error reading request body")
 		return
 	}
 
@@ -274,10 +283,13 @@ func handleSSE(c *gin.Context, slug string) {
 	for {
 		select {
 		case message := <-clientChan:
-			// Format as SSE message - escape newlines properly
-			// Each line of the message should be prefixed with "data: "
+			// Format as SSE message - escape newlines and special SSE lines
 			lines := strings.Split(message, "\n")
 			for _, line := range lines {
+				// Escape lines that could be interpreted as SSE fields
+				if strings.HasPrefix(line, "event:") || strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
+					line = " " + line // prepend space to neutralise
+				}
 				fmt.Fprintf(c.Writer, "data: %s\n", line)
 			}
 			fmt.Fprintf(c.Writer, "\n") // Empty line to signal end of message
