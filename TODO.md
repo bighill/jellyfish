@@ -4,9 +4,9 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 (✅ = done, ⬜ = pending)
 
 ## ✅ Security & Hardening
-- [ ] **Escape SSE special lines** – Ensure that any line beginning with `event:`, `id:` or `retry:` is escaped or prefixed so an attacker cannot spoof SSE events.
-- [ ] **Request‑body size handling** – Return `413 Payload Too Large` when the request exceeds `maxRequestBodySize` instead of a generic `500`.
-- [ ] **Slug length limit** – Enforce a maximum slug length (e.g., ≤ 64 characters) in `isValidChannelSlug`.
+- [x] **Escape SSE special lines** – Ensure that any line beginning with `event:`, `id:` or `retry:` is escaped or prefixed so an attacker cannot spoof SSE events.
+- [x] **Request‑body size handling** – Return `413 Payload Too Large` when the request exceeds `maxRequestBodySize` instead of a generic `500`.
+- [x] **Slug length limit** – Enforce a maximum slug length (e.g., ≤ 64 characters) in `isValidChannelSlug`.
 
 ## ⚙️ Concurrency & Reliability
 - [ ] **Fix broadcast vs- channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
@@ -23,7 +23,7 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 - [ ] **Centralise constant strings** – Extract repeated header names and other magic strings into package‑level constants.
 - [ ] **Improve path handling** – Use `path.Join` (and trim leading slashes) when building file paths for static assets to avoid double‑slashes.
 - [ ] **Add unit tests**
-  - [ ] Validate `isValidChannelSlug` (including length limit).
+  - [x] Validate `isValidChannelSlug` (including length limit).
   - [ ] Test `serveStatic` mime detection and fallback.
   - [ ] Verify `messageBroker` subscribe/broadcast/unsubscribe behavior under concurrent send/close.
 - [ ] **Update README** – Document:
