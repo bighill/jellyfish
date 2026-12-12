@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
-	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -116,19 +115,23 @@ func (cm *channelManager) getBroker(slug string) (*messageBroker, bool) {
 	return broker, ok
 }
 
-// clearAll removes all brokers and closes all client channels, forcing reconnection
+// clearAll removes all brokers and closes all client channels, forcing reconnection.
+// It swaps each broker's client map before closing channels, so broadcast() can never
+// send to a channel that is about to be closed.
 func (cm *channelManager) clearAll() {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
-	// Unsubscribe all clients from all brokers
 	for _, broker := range cm.brokers {
 		broker.mu.Lock()
-		for ch := range broker.clients {
-			close(ch)
-		}
+		oldClients := broker.clients
 		broker.clients = make(map[chan string]bool)
 		broker.mu.Unlock()
+
+		// Safe to close: broadcast no longer sees these channels
+		for ch := range oldClients {
+			close(ch)
+		}
 	}
 
 	// Clear all brokers
@@ -139,8 +142,12 @@ func (cm *channelManager) clearAll() {
 var channelMgr = newChannelManager()
 
 // isValidChannelSlug validates that a channel slug contains only alphanumeric characters, dashes, and underscores
+// and does not exceed a maximum length of 64 characters.
 func isValidChannelSlug(slug string) bool {
 	if slug == "" {
+		return false
+	}
+	if len(slug) > 64 {
 		return false
 	}
 	// Match alphanumeric, dash, and underscore only
@@ -207,7 +214,12 @@ func channelPostHandler(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodySize)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		c.String(http.StatusInternalServerError, "Error reading request body or request body too large")
+		// Distinguish size limit error
+		if strings.Contains(err.Error(), "http: request body too large") {
+			c.String(http.StatusRequestEntityTooLarge, "Request body too large")
+			return
+		}
+		c.String(http.StatusInternalServerError, "Error reading request body")
 		return
 	}
 
@@ -273,11 +285,18 @@ func handleSSE(c *gin.Context, slug string) {
 	// Stream messages to client
 	for {
 		select {
-		case message := <-clientChan:
-			// Format as SSE message - escape newlines properly
-			// Each line of the message should be prefixed with "data: "
+		case message, ok := <-clientChan:
+			if !ok {
+				// Channel closed by clearAll, exit cleanly
+				return
+			}
+			// Format as SSE message - escape newlines and special SSE lines
 			lines := strings.Split(message, "\n")
 			for _, line := range lines {
+				// Escape lines that could be interpreted as SSE fields
+				if strings.HasPrefix(line, "event:") || strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
+					line = " " + line // prepend space to neutralise
+				}
 				fmt.Fprintf(c.Writer, "data: %s\n", line)
 			}
 			fmt.Fprintf(c.Writer, "\n") // Empty line to signal end of message
@@ -318,11 +337,12 @@ func main() {
 	r.GET("/channel/:slug", channelGetHandler)
 	r.POST("/channel/:slug", channelPostHandler)
 
-	// Serve static files from embedded filesystem
-	r.GET("/css.css", serveStatic)
-	r.GET("/js/:file", serveStatic)
-	r.GET("/hash-favicon.png", serveStatic)
-	r.GET("/hash-icon.png", serveStatic)
+	// Serve static files from embedded filesystem using Gin's StaticFS
+	staticSubFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		log.Fatal("Failed to create static sub-FS:", err)
+	}
+	r.StaticFS("/static", http.FS(staticSubFS))
 
 	// Start hourly cleanup goroutine
 	ctx, cancel := context.WithCancel(context.Background())
@@ -376,31 +396,4 @@ func loadTemplates() (*template.Template, error) {
 	}
 
 	return tmpl, nil
-}
-
-// serveStatic serves embedded static files
-func serveStatic(c *gin.Context) {
-	path := c.Request.URL.Path
-	// Prepend static/ to the path
-	filePath := "static" + path
-
-	// Handle /js/:file route parameter
-	if file := c.Param("file"); file != "" {
-		filePath = "static/js/" + file
-	}
-
-	data, err := staticFiles.ReadFile(filePath)
-	if err != nil {
-		c.AbortWithStatus(http.StatusNotFound)
-		return
-	}
-
-	// Detect content type from file extension
-	contentType := mime.TypeByExtension(filepath.Ext(path))
-	if contentType == "" {
-		// Fallback to http.DetectContentType if extension not recognized
-		contentType = http.DetectContentType(data)
-	}
-
-	c.Data(http.StatusOK, contentType, data)
 }
