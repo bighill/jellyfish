@@ -1,0 +1,113 @@
+(function () {
+  /**
+   * Elements
+   */
+  const logsEl = document.getElementById("logs")
+
+  /**
+   * Make log element
+   * 
+   * Security: Uses textContent instead of innerHTML to prevent XSS attacks.
+   * This ensures that any HTML/JavaScript in log messages is displayed as
+   * plain text rather than being executed.
+   */
+  const makeLogElement = (data) => {
+    if (typeof data !== "string") {
+      return null;
+    }
+
+    // Log
+    const logEl = document.createElement("div");
+    logEl.classList.add("log");
+
+    // Timestamp
+    const timestampEl = document.createElement("div");
+    timestampEl.classList.add("log__timestamp");
+    timestampEl.textContent = new Date().toLocaleString()
+
+    // Data ...try to parse data as JSON & prettify, otherwise use as string
+    const dataEl = document.createElement("pre");
+    dataEl.classList.add("log__value");
+    try {
+      // as json
+      const jsonObject = JSON.parse(data)
+      const formattedJsonString = JSON.stringify(jsonObject, null, 2)
+      // XSS Protection: Using textContent prevents script execution
+      dataEl.textContent = formattedJsonString
+    } catch (_err) {
+      // as string
+      // XSS Protection: Using textContent prevents script execution
+      dataEl.textContent = data
+    }
+
+    // Pick up the pieces
+    logEl.appendChild(timestampEl)
+    logEl.appendChild(dataEl)
+    return logEl
+  }
+
+  /**
+   * Append data in DOM
+   */
+  const appendData = (data) => {
+    const el = makeLogElement(data)
+    if (!el) return
+    logsEl.appendChild(el)
+    el.scrollIntoView({ behavior: "smooth" })
+  }
+
+  /**
+   * Get channel slug from window.CHANNEL_SLUG or extract from URL path
+   */
+  const getChannelSlug = () => {
+    if (window.CHANNEL_SLUG) {
+      return window.CHANNEL_SLUG
+    }
+    // Extract from URL path: /channel/my-channel -> my-channel
+    const match = window.location.pathname.match(/^\/channel\/([^/]+)$/)
+    return match ? match[1] : null
+  }
+
+  /**
+   * Handle submit from human
+   */
+  const handleHumanSubmit = (ev) => {
+    ev.preventDefault()
+    const input = ev.target.elements.form__text
+    const data = input.value
+    // console.log("handle from human input:", data);
+
+    const channelSlug = getChannelSlug()
+    if (!channelSlug) {
+      console.error("Channel slug not found")
+      return
+    }
+
+    fetch(`/channel/${channelSlug}`, {
+      method: "POST",
+      body: data,
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("Network response was not ok")
+        }
+      })
+      .catch((error) => {
+        console.error("There was a problem with the fetch operation:", error)
+      })
+      .finally(() => {
+        input.value = ""
+      })
+  }
+
+  /**
+   * Handle remote submit
+   */
+  const handleNewData = (data) => {
+    // console.log("handle data from API endpoint:", data);
+    appendData(data)
+  }
+
+  globalThis.handleHumanSubmit = handleHumanSubmit
+  globalThis.handleNewData = handleNewData
+})();

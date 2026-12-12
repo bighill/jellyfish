@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Jellyfish</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="/css.css" />
+  <link rel="icon" href="/hash-favicon.png" />
+  <link rel="apple-touch-icon" href="/hash-icon.png" />
+</head>
+
+<body>
+  <main class="home-main">
+    <div class="home-hero">
+      <h1 class="home-title">Jellyfish</h1>
+      
+      <form onsubmit="handleGo(event)" class="home-form">
+      <div class="channel-input-container">
+        <span class="channel-prefix">/channel/</span>
+        <input 
+          type="text" 
+          id="channelInput" 
+          class="channel-input" 
+          placeholder="any-channel-name"
+          aria-label="Enter channel name"
+          autocomplete="off"
+          title="Channel names can contain letters, numbers, dashes, and underscores"
+          required
+        />
+      </div>
+      <button type="submit" class="go-button">Go</button>
+      </form>
+    </div>
+  </main>
+
+  <script>
+    // Configuration
+    const PLACEHOLDER_ROTATION_INTERVAL = 5000; // milliseconds
+    
+    // Array of placeholder examples
+    const placeholders = [
+      'dev-logs',
+      'coffee-talk',
+      '1337',
+      'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+      'morpheus',
+      'same-thing-we-do-every-night'
+    ];
+    
+    let currentIndex = 0;
+    
+    // Function to update placeholder (hide, swap, show via CSS)
+    function updatePlaceholder() {
+      const input = document.getElementById('channelInput');
+      if (!input || document.activeElement === input) return;
+
+      input.classList.add('hide');
+      setTimeout(() => {
+        input.placeholder = placeholders[currentIndex];
+        currentIndex = (currentIndex + 1) % placeholders.length;
+        input.classList.remove('hide');
+      }, 2000);
+    }
+    
+    // Update placeholder every 5 seconds
+    setInterval(updatePlaceholder, PLACEHOLDER_ROTATION_INTERVAL);
+    
+    // Handle form submission
+    function handleGo(event) {
+      event.preventDefault();
+      const input = document.getElementById('channelInput');
+      const channelName = input.value.trim();
+      
+      // Validate channel name format
+      const validPattern = /^[a-zA-Z0-9_-]+$/;
+      if (channelName && validPattern.test(channelName)) {
+        window.location.href = '/channel/' + encodeURIComponent(channelName);
+      } else if (channelName) {
+        alert('Channel names can only contain letters, numbers, dashes, and underscores');
+      }
+    }
+  </script>
+</body>
+
+</html>

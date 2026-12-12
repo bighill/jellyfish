@@ -1,0 +1,7 @@
+tmp/
+jellyfish
+.git/
+.gitignore
+dev/
+*.md
+main_test.go

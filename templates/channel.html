@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>Jellyfish - {{.ChannelSlug}}</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="/css.css" />
+  <link rel="icon" href="/hash-favicon.png" />
+  <link rel="apple-touch-icon" href="/hash-icon.png" />
+</head>
+
+<body class="">
+  <div id="status">Status: Disconnected</div>
+  <main>
+    <div id="logs"></div>
+    <form onsubmit="handleHumanSubmit(event); return false;">
+      <input id="form__text" type="text" />
+      <input id="form__submit" type="submit" value="Post" />
+    </form>
+  </main>
+
+  <script>
+    // Store channel slug for use in JS files
+    window.CHANNEL_SLUG = "{{.ChannelSlug}}";
+  </script>
+  <script src="/js/data.js"></script>
+  <script src="/js/sse.js"></script>
+</body>
+
+</html>
