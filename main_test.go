@@ -194,6 +194,24 @@ func TestChannelPostHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("LongChannelSlug", func(t *testing.T) {
+		body := "test log message"
+		// 65 characters
+		slug := "this-is-a-very-long-channel-slug-name-that-exceeds-the-sixty-four-character-limit"
+		req := httptest.NewRequest(http.MethodPost, "/channel/"+slug, bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+
+		c, _ := gin.CreateTestContext(w)
+		c.Request = req
+		c.Params = gin.Params{gin.Param{Key: "slug", Value: slug}}
+
+		channelPostHandler(c)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for long slug, got %d", w.Code)
+		}
+	})
+
 	t.Run("LargeRequestBody", func(t *testing.T) {
 		// Create a body larger than 1MB
 		largeBody := bytes.Repeat([]byte("a"), maxRequestBodySize+1)

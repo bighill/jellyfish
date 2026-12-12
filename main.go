@@ -139,8 +139,12 @@ func (cm *channelManager) clearAll() {
 var channelMgr = newChannelManager()
 
 // isValidChannelSlug validates that a channel slug contains only alphanumeric characters, dashes, and underscores
+// and does not exceed a maximum length of 64 characters.
 func isValidChannelSlug(slug string) bool {
 	if slug == "" {
+		return false
+	}
+	if len(slug) > 64 {
 		return false
 	}
 	// Match alphanumeric, dash, and underscore only
