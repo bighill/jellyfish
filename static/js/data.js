@@ -5,7 +5,7 @@
   const logsEl = document.getElementById("logs")
 
   /**
-   * Helper to format a Date as "yyyy-mm-dd hh:mm:ss"
+   * Helper to format a Date as "yyyy-mm-dd hh:mm:ss" (local time)
    */
   const formatTimestamp = (date) => {
     const pad = (n) => String(n).padStart(2, "0")
@@ -15,6 +15,20 @@
     const hours = pad(date.getHours())
     const minutes = pad(date.getMinutes())
     const seconds = pad(date.getSeconds())
+    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+  }
+
+  /**
+   * Helper to format a Date as "yyyy-mm-dd hh:mm:ss" (UTC time)
+   */
+  const formatTimestampUTC = (date) => {
+    const pad = (n) => String(n).padStart(2, "0")
+    const year = date.getUTCFullYear()
+    const month = pad(date.getUTCMonth() + 1)
+    const day = pad(date.getUTCDate())
+    const hours = pad(date.getUTCHours())
+    const minutes = pad(date.getUTCMinutes())
+    const seconds = pad(date.getUTCSeconds())
     return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
   }
 
@@ -30,16 +44,17 @@
       return null;
     }
 
-    // Log
+    // Log container
     const logEl = document.createElement("div");
     logEl.classList.add("log");
 
-    // Timestamp
+    // Timestamp (both local and UTC)
     const timestampEl = document.createElement("div");
     timestampEl.classList.add("log__timestamp");
-    timestampEl.textContent = formatTimestamp(new Date());
+    const now = new Date();
+    timestampEl.textContent = `${formatTimestamp(now)} (UTC ${formatTimestampUTC(now)})`;
 
-    // Data ...try to parse data as JSON \& prettify, otherwise use as string
+    // Data ...try to parse data as JSON & prettify, otherwise use as string
     const dataEl = document.createElement("pre");
     dataEl.classList.add("log__value");
     try {
@@ -54,7 +69,7 @@
       dataEl.textContent = data
     }
 
-    // Pick up the pieces
+    // Assemble
     logEl.appendChild(timestampEl)
     logEl.appendChild(dataEl)
     return logEl
@@ -89,7 +104,6 @@
     ev.preventDefault()
     const input = ev.target.elements.form__text
     const data = input.value
-    // console.log("handle from human input:", data);
 
     const channelSlug = getChannelSlug()
     if (!channelSlug) {
@@ -118,7 +132,6 @@
    * Handle remote submit
    */
   const handleNewData = (data) => {
-    // console.log("handle data from API endpoint:", data);
     appendData(data)
   }
 
