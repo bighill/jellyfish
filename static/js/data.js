@@ -5,6 +5,20 @@
   const logsEl = document.getElementById("logs")
 
   /**
+   * Helper to format a Date as "yyyy-mm-dd hh:mm:ss"
+   */
+  const formatTimestamp = (date) => {
+    const pad = (n) => String(n).padStart(2, "0")
+    const year = date.getFullYear()
+    const month = pad(date.getMonth() + 1) // months are 0-indexed
+    const day = pad(date.getDate())
+    const hours = pad(date.getHours())
+    const minutes = pad(date.getMinutes())
+    const seconds = pad(date.getSeconds())
+    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+  }
+
+  /**
    * Make log element
    * 
    * Security: Uses textContent instead of innerHTML to prevent XSS attacks.
@@ -23,9 +37,9 @@
     // Timestamp
     const timestampEl = document.createElement("div");
     timestampEl.classList.add("log__timestamp");
-    timestampEl.textContent = new Date().toLocaleString()
+    timestampEl.textContent = formatTimestamp(new Date());
 
-    // Data ...try to parse data as JSON & prettify, otherwise use as string
+    // Data ...try to parse data as JSON \& prettify, otherwise use as string
     const dataEl = document.createElement("pre");
     dataEl.classList.add("log__value");
     try {
