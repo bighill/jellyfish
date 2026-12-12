@@ -7,10 +7,9 @@ Below is a consolidated list of the recommendations from the audit, each with a 
 - [ ] **Escape SSE special lines** – Ensure that any line beginning with `event:`, `id:` or `retry:` is escaped or prefixed so an attacker cannot spoof SSE events.
 - [ ] **Request‑body size handling** – Return `413 Payload Too Large` when the request exceeds `maxRequestBodySize` instead of a generic `500`.
 - [ ] **Slug length limit** – Enforce a maximum slug length (e.g., ≤ 64 characters) in `isValidChannelSlug`.
-- [ ] **TLS guidance** – Add documentation on terminating TLS (reverse‑proxy or `RunTLS`) for production deployments.
 
 ## ⚙️ Concurrency & Reliability
-- [ ] **Fix broadcast vs. channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
+- [ ] **Fix broadcast vs- channel‑close race** – Refactor `channelMgr.clearAll()` so it never closes a channel while a broadcast may be sending.  
   Suggested approach: replace the clients map with a new one, close the old channels *after* the map swap, or add a `closed` flag with proper locking.
 - [ ] **Graceful broker shutdown** – When clearing brokers, signal clients to disconnect before dropping the map (e.g., using a context or a “closing” flag).
 
