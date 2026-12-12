@@ -116,19 +116,23 @@ func (cm *channelManager) getBroker(slug string) (*messageBroker, bool) {
 	return broker, ok
 }
 
-// clearAll removes all brokers and closes all client channels, forcing reconnection
+// clearAll removes all brokers and closes all client channels, forcing reconnection.
+// It swaps each broker's client map before closing channels, so broadcast() can never
+// send to a channel that is about to be closed.
 func (cm *channelManager) clearAll() {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
-	// Unsubscribe all clients from all brokers
 	for _, broker := range cm.brokers {
 		broker.mu.Lock()
-		for ch := range broker.clients {
-			close(ch)
-		}
+		oldClients := broker.clients
 		broker.clients = make(map[chan string]bool)
 		broker.mu.Unlock()
+
+		// Safe to close: broadcast no longer sees these channels
+		for ch := range oldClients {
+			close(ch)
+		}
 	}
 
 	// Clear all brokers
@@ -282,7 +286,11 @@ func handleSSE(c *gin.Context, slug string) {
 	// Stream messages to client
 	for {
 		select {
-		case message := <-clientChan:
+		case message, ok := <-clientChan:
+			if !ok {
+				// Channel closed by clearAll, exit cleanly
+				return
+			}
 			// Format as SSE message - escape newlines and special SSE lines
 			lines := strings.Split(message, "\n")
 			for _, line := range lines {

@@ -688,3 +688,66 @@ func Example_channelPostHandler() {
 	fmt.Println(w.Code)
 	// Output: 200
 }
+
+// TestChannelManagerClearAllRace tests that clearAll never closes a channel
+// while broadcast may be sending.  It swaps the client map before closing,
+// so broadcast() can never send to a channel that is about to be closed.
+func TestChannelManagerClearAllRace(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	slug := "clearall-race-test"
+	broker := channelMgr.getOrCreateBroker(slug)
+
+	// Subscribe multiple clients
+	numClients := 50
+	channels := make([]chan string, numClients)
+	for i := 0; i < numClients; i++ {
+		channels[i] = broker.subscribe()
+	}
+
+	var wg sync.WaitGroup
+
+	// Goroutine: continuously broadcast
+	done := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				broker.broadcast("test message")
+			}
+		}
+	}()
+
+	// Let broadcasts run briefly
+	time.Sleep(10 * time.Millisecond)
+
+	// Now call clearAll — this must not race with broadcast
+	channelMgr.clearAll()
+
+	close(done)
+	wg.Wait()
+
+	// Verify all channels are closed (drain any buffered values first)
+	for i, ch := range channels {
+		closed := false
+		for {
+			select {
+			case _, ok := <-ch:
+				if !ok {
+					closed = true
+				}
+			case <-time.After(100 * time.Millisecond):
+				if !closed {
+					t.Fatalf("client %d: timed out waiting for channel to close", i)
+				}
+			}
+			if closed {
+				break
+			}
+		}
+	}
+}
