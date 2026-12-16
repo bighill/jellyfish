@@ -21,7 +21,7 @@ The service will start on port 5511 (or the port specified by the `PORT` environ
 
 **View a channel**
 
-Visit `http://localhost:5511/channel/your-channel-name` in your browser to view logs for a specific channel.
+Visit `http://localhost:5511/channel/your-channel-name` in your browser to watch logs for a specific channel.
 
 **Send logs to a channel**
 
@@ -35,10 +35,10 @@ Via curl
 
 ```bash
 # Send a log message to a channel
-curl -X POST -d 'some log message' http://localhost:5511/channel/my-channel
+curl -X POST -d 'ahoy' http://localhost:5511/channel/my-channel
 
 # Send JSON
-curl -X POST -d '{"level":"info","message":"User logged in"}' http://localhost:5511/channel/my-channel
+curl -X POST -d '{"foo":"bar"}' http://localhost:5511/channel/my-channel
 ```
 
 Via JavaScript
