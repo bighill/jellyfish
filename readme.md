@@ -7,6 +7,15 @@ Real-time channel messaging via Server-Sent Events. Drop it in anywhere you need
 
 Each channel is identified by a unique slug. Accept POST requests and display them in real-time via SSE.
 
+## Demo
+
+![Jellyfish showing a live deploy log in the `production-deploy` channel](docs/screenshot.png)
+
+```bash
+# Publish a log line; every browser watching the channel sees it instantly
+curl -X POST -d "deploy started: build #4821" http://localhost:5511/channel/production-deploy
+```
+
 ## Usage
 
 **Run the log listener service**
