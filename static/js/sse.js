@@ -45,6 +45,10 @@
   
   es.addEventListener("message", (ev) => handleNewData(ev.data))
   es.addEventListener("ping", (ev) => console.log("[sse ping]", ev.data))
+  es.addEventListener("shutdown", () => {
+    setStatus("Server restarting…")
+    es.close()
+  })
   
   es.addEventListener("error", () => {
     if (es.readyState === EventSource.CONNECTING) {

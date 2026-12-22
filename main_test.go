@@ -71,8 +71,8 @@ func TestMessageBroker(t *testing.T) {
 		// Read from both channels with timeout
 		select {
 		case msg := <-ch1:
-			if msg != testMessage {
-				t.Fatalf("ch1: expected %q, got %q", testMessage, msg)
+			if msg.data != testMessage {
+				t.Fatalf("ch1: expected %q, got %q", testMessage, msg.data)
 			}
 		case <-time.After(100 * time.Millisecond):
 			t.Fatal("ch1: timeout waiting for message")
@@ -80,8 +80,8 @@ func TestMessageBroker(t *testing.T) {
 
 		select {
 		case msg := <-ch2:
-			if msg != testMessage {
-				t.Fatalf("ch2: expected %q, got %q", testMessage, msg)
+			if msg.data != testMessage {
+				t.Fatalf("ch2: expected %q, got %q", testMessage, msg.data)
 			}
 		case <-time.After(100 * time.Millisecond):
 			t.Fatal("ch2: timeout waiting for message")
@@ -91,7 +91,7 @@ func TestMessageBroker(t *testing.T) {
 	t.Run("BroadcastToMultipleClients", func(t *testing.T) {
 		broker := newMessageBroker()
 		numClients := 5
-		channels := make([]chan string, numClients)
+		channels := make([]chan clientMessage, numClients)
 
 		for i := 0; i < numClients; i++ {
 			channels[i] = broker.subscribe()
@@ -103,12 +103,12 @@ func TestMessageBroker(t *testing.T) {
 		var wg sync.WaitGroup
 		for i, ch := range channels {
 			wg.Add(1)
-			go func(idx int, c chan string) {
+			go func(idx int, c chan clientMessage) {
 				defer wg.Done()
 				select {
 				case msg := <-c:
-					if msg != testMessage {
-						t.Errorf("client %d: expected %q, got %q", idx, testMessage, msg)
+					if msg.data != testMessage {
+						t.Errorf("client %d: expected %q, got %q", idx, testMessage, msg.data)
 					}
 				case <-time.After(100 * time.Millisecond):
 					t.Errorf("client %d: timeout waiting for message", idx)
@@ -251,8 +251,8 @@ func TestChannelPostHandler(t *testing.T) {
 		// Check that message was broadcast
 		select {
 		case msg := <-ch:
-			if msg != body {
-				t.Fatalf("expected broadcast message %q, got %q", body, msg)
+			if msg.data != body {
+				t.Fatalf("expected broadcast message %q, got %q", body, msg.data)
 			}
 		case <-time.After(100 * time.Millisecond):
 			t.Fatal("timeout waiting for broadcast message")
@@ -396,6 +396,59 @@ func TestHandleSSE(t *testing.T) {
 			t.Errorf("expected normal line without leading space, body:\n%s", body)
 		}
 	})
+}
+
+// TestHandleSSEShutdown verifies that a connected SSE client receives a
+// literal "event: shutdown" frame (not the escaped "data:  event: shutdown")
+// when the broker performs a graceful shutdown via clearAll.
+func TestHandleSSEShutdown(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	slug := "sse-shutdown-test"
+	req := httptest.NewRequest(http.MethodGet, "/channel/"+slug, nil)
+	req.Header.Set("Accept", "text/event-stream")
+	w := httptest.NewRecorder()
+
+	c, _ := gin.CreateTestContext(w)
+	c.Request = req
+	c.Params = gin.Params{gin.Param{Key: "slug", Value: slug}}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handleSSE(c, slug)
+	}()
+
+	// Wait until the client is subscribed, then trigger graceful shutdown.
+	broker := channelMgr.getOrCreateBroker(slug)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		broker.mu.RLock()
+		n := len(broker.clients)
+		broker.mu.RUnlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for SSE client to subscribe")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	channelMgr.clearAll()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handleSSE did not return after clearAll")
+	}
+
+	body := w.Body.String()
+	if !strings.Contains(body, "event: shutdown\ndata: broker is shutting down\n\n") {
+		t.Errorf("expected literal shutdown frame in body, got:\n%s", body)
+	}
+	if strings.Contains(body, "data:  event: shutdown") {
+		t.Errorf("shutdown event was escaped as data instead of sent as raw frame, body:\n%s", body)
+	}
 }
 
 // TestCORSMiddleware tests CORS middleware
@@ -633,14 +686,14 @@ func BenchmarkMessageBrokerBroadcast(b *testing.B) {
 	numClients := 100
 
 	// Subscribe clients
-	channels := make([]chan string, numClients)
+	channels := make([]chan clientMessage, numClients)
 	for i := 0; i < numClients; i++ {
 		channels[i] = broker.subscribe()
 	}
 
 	// Start goroutines to drain channels
 	for _, ch := range channels {
-		go func(c chan string) {
+		go func(c chan clientMessage) {
 			for range c {
 			}
 		}(ch)
@@ -709,7 +762,7 @@ func TestChannelManagerClearAllRace(t *testing.T) {
 
 	// Subscribe multiple clients
 	numClients := 50
-	channels := make([]chan string, numClients)
+	channels := make([]chan clientMessage, numClients)
 	for i := 0; i < numClients; i++ {
 		channels[i] = broker.subscribe()
 	}
