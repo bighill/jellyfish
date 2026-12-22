@@ -7,7 +7,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -211,6 +211,33 @@ func healthHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
+// setupLogging installs the default slog logger. Logs are JSON by default
+// for log aggregation; set LOG_FORMAT=text for human-readable output.
+func setupLogging() {
+	var handler slog.Handler
+	if os.Getenv("LOG_FORMAT") == "text" {
+		handler = slog.NewTextHandler(os.Stdout, nil)
+	} else {
+		handler = slog.NewJSONHandler(os.Stdout, nil)
+	}
+	slog.SetDefault(slog.New(handler))
+}
+
+// requestLogger is a gin middleware that emits one structured log line per request.
+func requestLogger() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		slog.Info("request",
+			"method", c.Request.Method,
+			"path", c.Request.URL.Path,
+			"status", c.Writer.Status(),
+			"latency", time.Since(start).String(),
+			"client", c.ClientIP(),
+		)
+	}
+}
+
 // homeHandler renders the home page template
 func homeHandler(c *gin.Context) {
 	c.HTML(http.StatusOK, "home.html", nil)
@@ -242,7 +269,7 @@ func channelPostHandler(c *gin.Context) {
 	}
 
 	bodyStr := string(body)
-	log.Println("Received log for channel", slug+":", bodyStr)
+	slog.Info("received log", "channel", slug, "message", bodyStr)
 
 	broker := channelMgr.getOrCreateBroker(slug)
 	broker.broadcast(bodyStr)
@@ -326,6 +353,8 @@ func handleSSE(c *gin.Context, slug string) {
 }
 
 func main() {
+	setupLogging()
+
 	port := getPort()
 
 	gin.SetMode(gin.ReleaseMode)
@@ -334,11 +363,12 @@ func main() {
 
 	tmpl, err := loadTemplates()
 	if err != nil {
-		log.Fatal("Failed to load templates:", err)
+		slog.Error("failed to load templates", "error", err)
+		os.Exit(1)
 	}
 	r.SetHTMLTemplate(tmpl)
 
-	r.Use(gin.Logger())
+	r.Use(requestLogger())
 	r.Use(gin.Recovery())
 	r.Use(securityHeadersMiddleware())
 	r.Use(corsMiddleware())
@@ -350,15 +380,14 @@ func main() {
 
 	staticSubFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
-		log.Fatal("Failed to create static sub-FS:", err)
+		slog.Error("failed to create static sub-FS", "error", err)
+		os.Exit(1)
 	}
 	r.StaticFS("/static", http.FS(staticSubFS))
 
 	srv := &http.Server{Addr: ":" + port, Handler: r}
 
-	fmt.Println("Jellyfish Log Listener")
-	fmt.Println("Listening on port " + port)
-	fmt.Println("")
+	slog.Info("jellyfish log listener starting", "port", port)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -371,10 +400,11 @@ func main() {
 	select {
 	case err := <-serverErr:
 		if err != nil && err != http.ErrServerClosed {
-			log.Fatal("HTTP server error:", err)
+			slog.Error("HTTP server error", "error", err)
+			os.Exit(1)
 		}
 	case sig := <-sigCh:
-		log.Printf("Received signal %s, shutting down gracefully", sig)
+		slog.Info("received signal, shutting down gracefully", "signal", sig.String())
 		// Stop accepting new connections and reject new requests, then
 		// notify connected SSE clients and close their connections.
 		// shuttingDown stays set: the process is exiting.
@@ -383,7 +413,7 @@ func main() {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer shutdownCancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("HTTP server graceful shutdown failed: %v", err)
+			slog.Error("HTTP server graceful shutdown failed", "error", err)
 			_ = srv.Close()
 		}
 	}
