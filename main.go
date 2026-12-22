@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"regexp"
 	"strings"
 	"sync"
@@ -32,31 +34,43 @@ const (
 	maxRequestBodySize = 1 << 20
 )
 
+// clientMessage is a message delivered to SSE client channels. Data messages
+// carry user payloads and are escaped by handleSSE before being written.
+// Control messages (shutdown) are written as raw SSE frames and are never
+// produced from user input.
+type clientMessage struct {
+	data     string
+	shutdown bool
+}
+
+// shutdownFrame is the raw SSE frame sent to clients when the broker shuts down.
+const shutdownFrame = "event: shutdown\ndata: broker is shutting down\n\n"
+
 // messageBroker manages SSE client connections and message broadcasting
 type messageBroker struct {
-	clients map[chan string]bool
+	clients map[chan clientMessage]bool
 	mu      sync.RWMutex
 }
 
 // newMessageBroker creates a new message broker
 func newMessageBroker() *messageBroker {
 	return &messageBroker{
-		clients: make(map[chan string]bool),
+		clients: make(map[chan clientMessage]bool),
 	}
 }
 
 // subscribe adds a new client channel and returns it
-func (mb *messageBroker) subscribe() chan string {
+func (mb *messageBroker) subscribe() chan clientMessage {
 	mb.mu.Lock()
 	defer mb.mu.Unlock()
 
-	ch := make(chan string, clientChannelBuffer) // Buffered channel to prevent blocking
+	ch := make(chan clientMessage, clientChannelBuffer) // Buffered channel to prevent blocking
 	mb.clients[ch] = true
 	return ch
 }
 
 // unsubscribe removes a client channel
-func (mb *messageBroker) unsubscribe(ch chan string) {
+func (mb *messageBroker) unsubscribe(ch chan clientMessage) {
 	mb.mu.Lock()
 	defer mb.mu.Unlock()
 
@@ -73,7 +87,7 @@ func (mb *messageBroker) broadcast(data string) {
 
 	for ch := range mb.clients {
 		select {
-		case ch <- data:
+		case ch <- clientMessage{data: data}:
 		default:
 			// Channel is full, skip this client
 		}
@@ -125,19 +139,17 @@ func (cm *channelManager) clearAll() {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
-	shutdownPayload := "event: shutdown\n" + "data: broker is shutting down\n\n"
-
 	for _, broker := range cm.brokers {
 		broker.mu.Lock()
-		// Broadcast shutdown notice (non‑blocking)
+		// Send shutdown control message (non-blocking)
 		for ch := range broker.clients {
 			select {
-			case ch <- shutdownPayload:
+			case ch <- clientMessage{shutdown: true}:
 			default:
 			}
 		}
 		oldClients := broker.clients
-		broker.clients = make(map[chan string]bool)
+		broker.clients = make(map[chan clientMessage]bool)
 		broker.mu.Unlock()
 
 		for ch := range oldClients {
@@ -302,7 +314,12 @@ func handleSSE(c *gin.Context, slug string) {
 			if !ok {
 				return
 			}
-			lines := strings.Split(message, "\n")
+			if message.shutdown {
+				fmt.Fprint(c.Writer, shutdownFrame)
+				flusher.Flush()
+				return
+			}
+			lines := strings.Split(message.data, "\n")
 			for _, line := range lines {
 				if strings.HasPrefix(line, "event:") || strings.HasPrefix(line, "id:") || strings.HasPrefix(line, "retry:") {
 					line = " " + line
@@ -346,31 +363,39 @@ func main() {
 	}
 	r.StaticFS("/static", http.FS(staticSubFS))
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ticker.C:
-				// Initiate graceful cleanup
-				shuttingDown.Store(true)
-				channelMgr.clearAll()
-				log.Println("Channel cleanup: graceful shutdown performed")
-				shuttingDown.Store(false)
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	srv := &http.Server{Addr: ":" + port, Handler: r}
 
 	fmt.Println("Jellyfish Log Listener")
 	fmt.Println("Listening on port " + port)
 	fmt.Println("")
-	log.Fatal(r.Run(":" + port))
+
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- srv.ListenAndServe()
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case err := <-serverErr:
+		if err != nil && err != http.ErrServerClosed {
+			log.Fatal("HTTP server error:", err)
+		}
+	case sig := <-sigCh:
+		log.Printf("Received signal %s, shutting down gracefully", sig)
+		// Stop accepting new connections and reject new requests, then
+		// notify connected SSE clients and close their connections.
+		// shuttingDown stays set: the process is exiting.
+		shuttingDown.Store(true)
+		channelMgr.clearAll()
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer shutdownCancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("HTTP server graceful shutdown failed: %v", err)
+			_ = srv.Close()
+		}
+	}
 }
 
 func loadTemplates() (*template.Template, error) {
