@@ -11,11 +11,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"syscall"
 	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
