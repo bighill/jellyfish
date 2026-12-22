@@ -63,6 +63,23 @@ fetch("http://localhost:5511/channel/my-channel", {
 curl http://localhost:5511/health
 ```
 
+## How it works
+
+Each channel is a fan-out broker (`messageBroker`) holding a set of subscriber channels; a central `channelManager` maps slugs to brokers.
+
+- **Non-blocking broadcast** — `broadcast` does a non-blocking send to each subscriber (`select` + `default`); slow or stuck clients miss messages instead of stalling publishers. Buffered per-client channels (10 messages) absorb short bursts.
+- **Race-free teardown** — `channelManager.clearAll()` (used for graceful shutdown) swaps each broker's client map for a fresh one *before* closing the old channels, so a concurrent `broadcast` can never send on a closed channel. `handleSSE` exits cleanly when its channel is closed.
+- **SSE framing is escaped** — user payloads are split on newlines and any line starting with `event:`, `id:` or `retry:` is prefixed with a space, so clients can't inject SSE control frames. Server-initiated control messages (e.g. `shutdown`) use a separate internal type that bypasses escaping.
+- **Graceful shutdown** — SIGINT/SIGTERM sets a `shuttingDown` flag (new requests get `503`), sends a `shutdown` SSE event to every client so browsers can stop reconnecting, then drains HTTP connections with a 10s timeout.
+- **No persistence** — messages are never stored; brokers exist only in memory. Channels are created on first POST/GET and there is no cleanup beyond shutdown.
+
+### Tradeoffs and known limitations
+
+- **At-most-once delivery** — a subscriber that is briefly slow enough to fill its buffer silently loses messages. Acceptable for log tailing; not for queuing.
+- **No replay for late joiners** — new subscribers see only messages published after they connect.
+- **Unbounded broker count** — every unique valid slug creates a broker that lives until shutdown. Only an issue at very high slug cardinality; noted here deliberately.
+- **No auth, `Access-Control-Allow-Origin: *`** — this is a drop-in debugging/logging pipe, not a multi-tenant service. Put it behind your own auth if you expose it publicly.
+
 ## Stack
 
 - Golang
