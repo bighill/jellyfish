@@ -121,15 +121,6 @@ func (cm *channelManager) getOrCreateBroker(slug string) *messageBroker {
 	return broker
 }
 
-// getBroker gets an existing broker if it exists
-func (cm *channelManager) getBroker(slug string) (*messageBroker, bool) {
-	cm.mu.RLock()
-	defer cm.mu.RUnlock()
-
-	broker, ok := cm.brokers[slug]
-	return broker, ok
-}
-
 // clearAll performs a graceful shutdown of all brokers. It first sends a
 // shutdown SSE event to every connected client, then swaps the internal client
 // maps before closing the old channels. The swap ensures that any concurrent

@@ -299,12 +299,17 @@ func TestHandleSSE(t *testing.T) {
 			close(done)
 		}()
 
-		// Run handler in goroutine
+		handlerDone := make(chan struct{})
 		go func() {
+			defer close(handlerDone)
 			handleSSE(c, slug)
 		}()
 
 		<-done
+		// Close all client channels so the handler returns, then wait for it
+		// before reading the recorder (avoids racing the handler goroutine).
+		channelMgr.clearAll()
+		<-handlerDone
 
 		// Check SSE headers
 		if ct := w.Header().Get("Content-Type"); ct != "text/event-stream" {
@@ -337,11 +342,15 @@ func TestHandleSSE(t *testing.T) {
 			close(done)
 		}()
 
+		handlerDone := make(chan struct{})
 		go func() {
+			defer close(handlerDone)
 			handleSSE(c, slug)
 		}()
 
 		<-done
+		channelMgr.clearAll()
+		<-handlerDone
 
 		body := w.Body.String()
 		if !strings.Contains(body, "event: ping") {
@@ -376,8 +385,11 @@ func TestHandleSSE(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		broker.broadcast("event: foo\nid: bar\nretry: 100\nnormal line")
 
-		// Give the handler time to write the response
+		// Give the handler time to write the response, then close all client
+		// channels so the handler returns before we read the recorder.
 		time.Sleep(50 * time.Millisecond)
+		channelMgr.clearAll()
+		<-done
 
 		body := w.Body.String()
 
